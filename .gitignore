@@ -1,0 +1,31 @@
+# Virtual environments
+venv/
+.venv/
+venv311/
+__pycache__/
+*.pyc
+*.pyo
+
+# Secrets
+.env
+.env.local
+.env.*.local
+
+# Data and indexes (regenerable, large)
+data/csvs/
+data/jsons/
+data/pdfs/
+data/uploads/
+index/chroma/
+index/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Build
+build/
+dist/
+*.egg-info/

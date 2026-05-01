@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale-1.0">
+    <title>Legal AI Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Poppins', sans-serif; }
+        .chat-container ::-webkit-scrollbar { width: 8px; }
+        .chat-container ::-webkit-scrollbar-track { background: #111827; }
+        .chat-container ::-webkit-scrollbar-thumb { background-color: #374151; border-radius: 10px; border-color: #111827;}
+        
+        .ai-message .avatar { 
+            background-image: linear-gradient(to top right, #3b82f6, #818cf8); 
+            box-shadow: 0 0 15px rgba(99, 102, 241, 0.5);
+        }
+        .user-message .avatar { background-color: #4b5563; }
+        .history-item.active { background-color: #374151; }
+
+        .history-item .delete-btn, .custom-task-card .delete-btn { visibility: hidden; opacity: 0; transition: opacity 0.2s ease-in-out; }
+        .history-item:hover .delete-btn, .custom-task-card:hover .delete-btn { visibility: visible; opacity: 1; }
+        
+        #task-modal, #create-task-modal { 
+            transition: opacity 0.3s ease-in-out; 
+            backdrop-filter: blur(4px);
+        }
+        #task-library-btn:disabled { cursor: not-allowed; opacity: 0.5; }
+
+        .message-content strong { 
+            color: #FFFFFF; 
+            font-weight: 700;
+        }
+
+        .message-content h3 { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid rgba(255, 255, 255, 0.1); font-size: 1.1rem; font-weight: 600; }
+        .message-content h3:first-child { margin-top: 0; padding-top: 0; border-top: none; }
+
+        #sidebar { transition: width 0.3s ease-in-out, padding 0.3s ease-in-out; }
+        #main-content { transition: width 0.3s ease-in-out; }
+        
+        @keyframes fade-in {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .message-bubble { animation: fade-in 0.3s ease-in-out; }
+
+        /* Subtle background pattern for chat area */
+        #chat-box {
+            background-image: radial-gradient(circle at 1px 1px, rgba(255,255,255,0.05) 1px, transparent 0);
+            background-size: 2rem 2rem;
+        }
+
+        /* Fix for long filenames in chat bubbles */
+        .message-content { 
+            overflow-wrap: break-word; 
+            word-break: break-word; 
+        }
+    </style>
+</head>
+<body class="bg-gray-900">
+
+    <div id="app-container" class="flex h-screen w-full">
+        <aside id="sidebar" class="bg-gray-950/70 backdrop-blur-sm border-r border-gray-800 text-white flex flex-col overflow-hidden flex-shrink-0">
+            <div id="sidebar-content" class="p-2 flex flex-col h-full">
+                <button id="new-chat-btn" class="w-full text-left p-3 mb-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 font-semibold flex items-center gap-3 flex-shrink-0 transition-colors duration-200">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clip-rule="evenodd" /></svg>
+                    New Chat
+                </button>
+                <div class="flex-grow overflow-y-auto pr-1">
+                    <h2 class="text-xs font-bold uppercase text-gray-500 px-2 mt-2 mb-1">History</h2>
+                    <div id="history-list"></div>
+                </div>
+            </div>
+        </aside>
+
+        <main id="main-content" class="bg-gray-900 flex flex-col h-screen chat-container">
+            <header class="bg-gray-900/80 backdrop-blur-sm text-gray-200 p-4 border-b border-gray-800 shadow-lg flex justify-between items-center flex-shrink-0 z-10">
+                <div class="flex items-center gap-3">
+                    <div class="group relative">
+                        <button id="sidebar-toggle-btn" class="p-2 rounded-md hover:bg-gray-800 transition-colors">
+                            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" /></svg>
+                        </button>
+                        <span class="absolute top-full mt-2 w-max bg-gray-950 text-white text-xs rounded py-1 px-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+                            Toggle History
+                        </span>
+                    </div>
+                    <div>
+                        <h1 class="text-xl font-bold">Legal AI Assistant</h1>
+                        <p id="chat-title" class="text-sm text-gray-400">Active Conversation</p>
+                    </div>
+                </div>
+            </header>
+            
+            <div id="staged-files-container" class="hidden p-3 bg-gray-800/50 text-indigo-300 text-sm font-medium border-b border-gray-800 flex-shrink-0">
+                <div class="flex justify-between items-center mb-2">
+                    <p class="font-bold">Staged Documents:</p>
+                    <button id="clear-all-files-btn" class="text-indigo-400 hover:text-red-500 font-bold transition-colors">&times; Clear All</button>
+                </div>
+                <div id="staged-files-list" class="max-h-24 overflow-y-auto space-y-1"></div>
+            </div>
+
+            <div id="chat-box" class="flex-1 p-6 overflow-y-auto bg-gray-800"></div>
+
+            <footer class="p-4 bg-gray-900 border-t border-gray-800 flex-shrink-0">
+                <form id="chat-form" class="flex items-center gap-3">
+                    <div class="group relative">
+                        <label for="file-input" class="cursor-pointer p-3 rounded-lg hover:bg-gray-800 transition-colors block">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m18.375 12.739-7.693 7.693a4.5 4.5 0 0 1-6.364-6.364l10.94-10.94A3 3 0 1 1 19.5 7.372L8.552 18.32m.009-.01-.01.01m5.699-9.941-7.81 7.81a1.5 1.5 0 0 0 2.122 2.122l7.81-7.81" /></svg>
+                        </label>
+                        <input id="file-input" type="file" class="hidden" accept=".pdf,.docx,.txt" multiple>
+                        <span class="absolute bottom-full mb-2 w-max bg-gray-950 text-white text-xs rounded py-1 px-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+                            Upload File(s)
+                        </span>
+                    </div>
+                    
+                    <div class="group relative">
+                        <button id="task-library-btn" type="button" class="p-3 rounded-lg hover:bg-gray-800 transition-colors" disabled>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z" /></svg>
+                        </button>
+                        <span class="absolute bottom-full mb-2 w-max bg-gray-950 text-white text-xs rounded py-1 px-2 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none z-50">
+                            Task Library
+                        </span>
+                    </div>
+
+                    <textarea id="query-input" rows="1" class="flex-1 p-3 bg-gray-800 text-gray-200 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500 transition shadow-inner" placeholder="Upload file(s) to enable tasks, or ask a general question..."></textarea>
+                    
+                    <button id="submit-button" type="submit" class="bg-indigo-600 text-white p-3 rounded-lg hover:bg-indigo-700 disabled:bg-gray-600 transition-colors duration-200 transform hover:scale-105">
+                        <svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" /></svg>
+                    </button>
+                </form>
+            </footer>
+        </main>
+    </div>
+
+    <div id="task-modal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
+        <div class="bg-gray-900/80 backdrop-blur-md border border-gray-700 text-gray-200 rounded-lg shadow-xl w-full max-w-2xl flex flex-col max-h-[90vh]">
+            <div class="p-4 border-b border-gray-800 flex justify-between items-center flex-shrink-0">
+                <h2 class="text-lg font-bold">Task Library</h2>
+                <button id="close-task-modal-btn" class="text-gray-500 hover:text-gray-300 font-bold text-2xl transition-colors">&times;</button>
+            </div>
+            <div class="p-4 overflow-y-auto">
+                <h3 class="font-bold mb-2 text-gray-300">Built-in Tasks</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="task-card" data-prompt="Provide a concise summary of the key findings and legal reasoning in this document."><h3 class="font-semibold">Summarize Document</h3><p class="text-sm text-gray-400">Get a quick overview of the main points.</p></div>
+                    <div class="task-card" data-prompt="Extract all named entities such as people, organizations, locations, and dates mentioned in this document."><h3 class="font-semibold">Extract Key Entities</h3><p class="text-sm text-gray-400">List all people, places, companies, etc.</p></div>
+                    <div class="task-card" data-prompt="Identify and list all the legal precedents or cases cited within this document."><h3 class="font-semibold">Find Cited Precedents</h3><p class="text-sm text-gray-400">Extract references to other court cases.</p></div>
+                    <div class="task-card" data-prompt="Analyze the sentiment of this document. Is it generally positive, negative, or neutral? Provide examples."><h3 class="font-semibold">Analyze Sentiment</h3><p class="text-sm text-gray-400">Determine the overall tone of arguments.</p></div>
+                </div>
+                <hr class="my-6 border-gray-800">
+                <h3 class="font-bold mb-2 text-gray-300">My Custom Tasks</h3>
+                <div id="custom-tasks-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+                <p id="no-custom-tasks" class="text-sm text-gray-500 hidden">You haven't created any custom tasks yet.</p>
+            </div>
+            <div class="p-4 border-t border-gray-800 flex-shrink-0">
+                <button id="open-create-task-modal-btn" class="w-full p-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 font-semibold transition-colors">Create New Task</button>
+            </div>
+        </div>
+    </div>
+    
+    <div id="create-task-modal" class="hidden fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center p-4 z-50">
+        <div class="bg-gray-900/80 backdrop-blur-md border border-gray-700 text-gray-200 rounded-lg shadow-xl w-full max-w-lg">
+            <div class="p-4 border-b border-gray-800"><h2 class="text-lg font-bold">Create a Custom Task</h2></div>
+            <div class="p-4 space-y-4">
+                <div>
+                    <label for="task-name-input" class="block text-sm font-medium text-gray-300 mb-1">Task Name</label>
+                    <input type="text" id="task-name-input" class="w-full p-2 border border-gray-700 rounded-md bg-gray-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" placeholder="e.g., Contract Red Flag Analysis">
+                </div>
+                <div>
+                    <label for="task-prompt-input" class="block text-sm font-medium text-gray-300 mb-1">Prompt Template</label>
+                    <textarea id="task-prompt-input" rows="6" class="w-full p-2 border border-gray-700 rounded-md bg-gray-800 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" placeholder="Enter the detailed instructions for the AI..."></textarea>
+                </div>
+            </div>
+            <div class="p-4 border-t border-gray-800 flex justify-end gap-3">
+                <button id="cancel-create-task-btn" class="p-2 px-4 rounded-md bg-gray-700 hover:bg-gray-600 transition-colors">Cancel</button>
+                <button id="save-task-btn" class="p-2 px-4 rounded-md bg-indigo-600 text-white hover:bg-indigo-700 transition-colors">Save Task</button>
+            </div>
+        </div>
+    </div>
+    <style>.task-card { background-color: #1f2937; border: 1px solid #374151; padding: 1rem; border-radius: 0.5rem; cursor: pointer; transition: all 0.2s ease-in-out; } .task-card:hover { transform: translateY(-2px); box-shadow: 0 0 15px rgba(79, 70, 229, 0.3); border-color: #4f46e5; } .custom-task-card .delete-btn { position: absolute; top: 0.5rem; right: 0.5rem; }</style>
+    
+<script>
+    // --- DOM Elements ---
+    const appContainer = document.getElementById('app-container');
+    const sidebar = document.getElementById('sidebar');
+    const sidebarContent = document.getElementById('sidebar-content');
+    const mainContent = document.getElementById('main-content');
+    const sidebarToggleBtn = document.getElementById('sidebar-toggle-btn');
+    const taskLibraryBtn = document.getElementById('task-library-btn');
+    const taskModal = document.getElementById('task-modal');
+    const closeModalBtn = document.getElementById('close-task-modal-btn');
+    const openCreateTaskModalBtn = document.getElementById('open-create-task-modal-btn');
+    const createTaskModal = document.getElementById('create-task-modal');
+    const saveTaskBtn = document.getElementById('save-task-btn');
+    const cancelCreateTaskBtn = document.getElementById('cancel-create-task-btn');
+    const taskNameInput = document.getElementById('task-name-input');
+    const taskPromptInput = document.getElementById('task-prompt-input');
+    const customTasksList = document.getElementById('custom-tasks-list');
+    const noCustomTasksMsg = document.getElementById('no-custom-tasks');
+    const newChatBtn = document.getElementById('new-chat-btn');
+    const historyList = document.getElementById('history-list');
+    const chatBox = document.getElementById('chat-box');
+    const chatForm = document.getElementById('chat-form');
+    const queryInput = document.getElementById('query-input');
+    const submitButton = document.getElementById('submit-button');
+    const fileInput = document.getElementById('file-input');
+    const stagedFilesContainer = document.getElementById('staged-files-container');
+    const stagedFilesList = document.getElementById('staged-files-list');
+    const clearAllFilesBtn = document.getElementById('clear-all-files-btn');
+    const chatTitle = document.getElementById('chat-title');
+
+    // --- State Management ---
+    let state = { conversations: {}, activeConversationId: null };
+    let stagedFiles = [];
+    let customTasks = [];
+
+    const saveState = () => localStorage.setItem('legalAiChatState', JSON.stringify(state));
+    const loadState = () => {
+        const savedState = localStorage.getItem('legalAiChatState');
+        if (savedState) state = JSON.parse(savedState);
+        if (!state.activeConversationId || !state.conversations[state.activeConversationId]) startNewChat();
+        else render();
+    };
+    const saveCustomTasks = () => localStorage.setItem('legalAiCustomTasks', JSON.stringify(customTasks));
+    const loadCustomTasks = () => {
+        const savedTasks = localStorage.getItem('legalAiCustomTasks');
+        if (savedTasks) customTasks = JSON.parse(savedTasks);
+    };
+
+    // --- Sidebar Management ---
+    const applySidebarState = () => {
+        if (localStorage.getItem('sidebar') === 'collapsed') {
+            sidebar.classList.add('w-0', 'p-0');
+            sidebar.classList.remove('w-1/4', 'p-2');
+            sidebarContent.classList.add('hidden');
+            mainContent.classList.add('w-full');
+            mainContent.classList.remove('w-3/4');
+        } else {
+            sidebar.classList.remove('w-0', 'p-0');
+            sidebar.classList.add('w-1/4', 'p-2');
+            sidebarContent.classList.remove('hidden');
+            mainContent.classList.remove('w-full');
+            mainContent.classList.add('w-3/4');
+        }
+    };
+    const toggleSidebar = () => {
+        localStorage.setItem('sidebar', sidebar.classList.contains('w-0') ? 'expanded' : 'collapsed');
+        applySidebarState();
+    };
+
+    // --- Core Functions ---
+    const startNewChat = () => {
+        const newId = `convo-${Date.now()}`;
+        state.conversations[newId] = { title: 'New Conversation', messages: [{ sender: 'ai', text: 'Hello! Ask a question or upload document(s) to begin.' }] };
+        state.activeConversationId = newId;
+        clearAllStagedFiles();
+        saveState();
+        render();
+    };
+    const selectConversation = (id) => { if (state.conversations[id]) { state.activeConversationId = id; saveState(); render(); } };
+    
+    const deleteConversation = (id) => {
+        delete state.conversations[id];
+        if (state.activeConversationId === id) {
+            const remainingIds = Object.keys(state.conversations).sort((a, b) => b.localeCompare(a));
+            state.activeConversationId = remainingIds.length > 0 ? remainingIds[0] : null;
+            if (!state.activeConversationId) { startNewChat(); return; }
+        }
+        saveState();
+        render();
+    };
+
+    const executeTask = (prompt) => { queryInput.value = prompt; closeTaskModal(); chatForm.dispatchEvent(new Event('submit')); };
+    const deleteCustomTask = (index) => { customTasks.splice(index, 1); saveCustomTasks(); renderCustomTasks(); };
+
+    // --- Rendering ---
+    const render = () => { renderHistoryList(); renderActiveChat(); renderStagedFiles(); };
+
+    // --- UPDATED: Render History (ALWAYS show Delete) ---
+    const renderHistoryList = () => {
+        historyList.innerHTML = '';
+        const sortedIds = Object.keys(state.conversations).sort((a, b) => b.localeCompare(a));
+        
+        sortedIds.forEach(id => {
+            const item = document.createElement('div');
+            item.className = `history-item relative flex items-center justify-between p-2 rounded-md cursor-pointer text-sm group ${id === state.activeConversationId ? 'active bg-gray-800' : 'hover:bg-gray-800'}`;
+            
+            // Click handler: Select chat unless clicking menu/input
+            item.onclick = (e) => {
+                if (!e.target.closest('.menu-container') && !e.target.closest('input')) {
+                    selectConversation(id);
+                }
+            };
+
+            item.innerHTML = `
+                <span id="title-${id}" class="truncate flex-1 mr-2">${state.conversations[id].title}</span>
+                
+                <div class="menu-container relative">
+                    <button onclick="toggleMenu(event, '${id}')" class="menu-btn p-1 rounded-full text-gray-400 hover:text-white hover:bg-gray-700 opacity-0 group-hover:opacity-100 transition-opacity focus:opacity-100">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 12.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5ZM12 18.75a.75.75 0 1 1 0-1.5.75.75 0 0 1 0 1.5Z" />
+                        </svg>
+                    </button>
+
+                    <div id="menu-${id}" class="hidden absolute right-0 top-full mt-1 w-32 bg-gray-900 border border-gray-700 rounded-lg shadow-xl z-50 overflow-hidden">
+                        <button onclick="startRename(event, '${id}')" class="w-full text-left px-4 py-2 text-xs text-gray-300 hover:bg-indigo-600 hover:text-white flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                            Rename
+                        </button>
+                        
+                        <button onclick="deleteConversationWrap(event, '${id}')" class="w-full text-left px-4 py-2 text-xs text-red-400 hover:bg-red-900/50 hover:text-red-300 flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                            Delete
+                        </button>
+                    </div>
+                </div>
+            `;
+            historyList.appendChild(item);
+        });
+    };
+
+    // --- Helper Functions for Menu ---
+    const toggleMenu = (event, id) => {
+        event.stopPropagation();
+        const menu = document.getElementById(`menu-${id}`);
+        const isHidden = menu.classList.contains('hidden');
+        document.querySelectorAll('[id^="menu-"]').forEach(el => el.classList.add('hidden')); // Close others
+        if (isHidden) menu.classList.remove('hidden');
+    };
+
+    const startRename = (event, id) => {
+        event.stopPropagation();
+        document.getElementById(`menu-${id}`).classList.add('hidden'); // Close menu
+        
+        const titleSpan = document.getElementById(`title-${id}`);
+        const currentTitle = state.conversations[id].title;
+        
+        // Replace title with input
+        titleSpan.innerHTML = `<input type="text" id="input-${id}" value="${currentTitle.replace(/"/g, '&quot;')}" class="w-full bg-gray-900 text-white text-xs p-1 rounded border border-indigo-500 focus:outline-none" />`;
+        
+        const input = document.getElementById(`input-${id}`);
+        input.focus();
+        
+        const save = () => {
+            const newTitle = input.value.trim() || currentTitle;
+            state.conversations[id].title = newTitle;
+            saveState();
+            renderHistoryList();
+        };
+        
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') save();
+            if (e.key === 'Escape') renderHistoryList(); // Cancel
+            e.stopPropagation();
+        });
+        
+        input.addEventListener('blur', save);
+        input.onclick = (e) => e.stopPropagation();
+    };
+
+    const deleteConversationWrap = (event, id) => {
+        event.stopPropagation();
+        document.getElementById(`menu-${id}`).classList.add('hidden');
+        if(confirm('Are you sure you want to delete this chat?')) {
+            deleteConversation(id);
+        }
+    };
+
+    const renderActiveChat = () => {
+        chatBox.innerHTML = '';
+        const conv = state.conversations[state.activeConversationId];
+        if (!conv) return;
+        chatTitle.textContent = conv.title;
+        conv.messages.forEach(msg => chatBox.appendChild(createMessageBubble(msg.text, msg.sender)));
+        chatBox.scrollTop = chatBox.scrollHeight;
+    };
+    
+    // --- Modals ---
+    const openTaskModal = () => { renderCustomTasks(); taskModal.classList.remove('hidden'); };
+    const closeTaskModal = () => taskModal.classList.add('hidden');
+    const openCreateTaskModal = () => createTaskModal.classList.remove('hidden');
+    const closeCreateTaskModal = () => { taskNameInput.value = ''; taskPromptInput.value = ''; createTaskModal.classList.add('hidden'); };
+    const renderCustomTasks = () => {
+        customTasksList.innerHTML = '';
+        noCustomTasksMsg.classList.toggle('hidden', customTasks.length > 0);
+        customTasks.forEach((task, index) => {
+            const card = document.createElement('div');
+            card.className = 'task-card custom-task-card group';
+            card.dataset.prompt = task.prompt;
+            card.innerHTML = `<h3 class="font-semibold pr-6">${task.name}</h3><p class="text-sm text-gray-400 truncate">${task.prompt}</p><button class="delete-btn text-gray-400 hover:text-red-500"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" /></svg></button>`;
+            card.addEventListener('click', () => executeTask(task.prompt));
+            card.querySelector('.delete-btn').onclick = (e) => { e.stopPropagation(); deleteCustomTask(index); };
+            customTasksList.appendChild(card);
+        });
+    };
+    
+    // --- Staged File Management ---
+    const renderStagedFiles = () => {
+        if (stagedFiles.length === 0) { stagedFilesContainer.classList.add('hidden'); taskLibraryBtn.disabled = true; return; }
+        stagedFilesContainer.classList.remove('hidden'); taskLibraryBtn.disabled = false; stagedFilesList.innerHTML = '';
+        stagedFiles.forEach((file, index) => {
+            const fileElement = document.createElement('div');
+            fileElement.className = 'flex justify-between items-center bg-gray-800 p-1 rounded text-xs';
+            fileElement.innerHTML = `<span class="truncate pr-2">${file.name}</span><button data-index="${index}" class="remove-file-btn text-gray-500 hover:text-red-600 font-bold">&times;</button>`;
+            stagedFilesList.appendChild(fileElement);
+        });
+        document.querySelectorAll('.remove-file-btn').forEach(btn => {
+            btn.onclick = (e) => { const indexToRemove = parseInt(e.currentTarget.dataset.index); stagedFiles.splice(indexToRemove, 1); renderStagedFiles(); };
+        });
+    };
+    const clearAllStagedFiles = () => { stagedFiles = []; fileInput.value = ''; renderStagedFiles(); };
+    
+    // --- Event Listeners ---
+    sidebarToggleBtn.addEventListener('click', toggleSidebar);
+    taskLibraryBtn.addEventListener('click', openTaskModal);
+    closeModalBtn.addEventListener('click', closeTaskModal);
+    taskModal.addEventListener('click', (e) => { if (e.target === taskModal) closeTaskModal(); });
+    
+    // Close menus when clicking outside
+    document.addEventListener('click', () => {
+        document.querySelectorAll('[id^="menu-"]').forEach(el => el.classList.add('hidden'));
+    });
+    
+    openCreateTaskModalBtn.addEventListener('click', () => { closeTaskModal(); openCreateTaskModal(); });
+    cancelCreateTaskBtn.addEventListener('click', closeCreateTaskModal);
+    createTaskModal.addEventListener('click', (e) => { if(e.target === createTaskModal) closeCreateTaskModal(); });
+    saveTaskBtn.addEventListener('click', () => {
+        const name = taskNameInput.value.trim();
+        const prompt = taskPromptInput.value.trim();
+        if (name && prompt) { customTasks.push({ name, prompt }); saveCustomTasks(); closeCreateTaskModal(); } 
+        else { alert('Please fill in both Task Name and Prompt Template.'); }
+    });
+    fileInput.addEventListener('change', (e) => { if (e.target.files.length > 0) { stagedFiles.push(...Array.from(e.target.files)); renderStagedFiles(); }});
+    clearAllFilesBtn.addEventListener('click', clearAllStagedFiles);
+    newChatBtn.addEventListener('click', startNewChat);
+
+    chatForm.addEventListener('submit', async (e) => {
+        e.preventDefault(); const query = queryInput.value.trim(); if (!query) return;
+        const conv = state.conversations[state.activeConversationId];
+        conv.messages.push({ sender: 'user', text: query });
+        if (conv.messages.length <= 2) { conv.title = query.substring(0, 30) + (query.length > 30 ? '...' : ''); }
+        conv.messages.push({ sender: 'ai', text: '<span class="animate-pulse">Thinking...</span>' });
+        saveState(); render(); queryInput.value = ''; submitButton.disabled = true;
+        try {
+            const formData = new FormData(); formData.append('query', query);
+            
+            // --- FIX: Hardcoded URL to prevent "Failed to fetch" on different ports ---
+            const BASE_URL = "http://127.0.0.1:5002"; 
+            const endpoint = stagedFiles.length > 0 ? `${BASE_URL}/upload_and_query` : `${BASE_URL}/query`;
+            
+            if (stagedFiles.length > 0) { stagedFiles.forEach(file => formData.append('document', file)); }
+            
+            const response = await fetch(endpoint, { method: 'POST', body: formData });
+            
+            if (!response.ok) {
+                if (response.status === 422) {
+                    const errorData = await response.json();
+                    if (errorData.is_guard_error) throw new Error(errorData.error);
+                }
+                throw new Error(`Server error: ${response.statusText}`);
+            }
+            const reader = response.body.getReader(); const decoder = new TextDecoder(); let streamingText = '';
+            const aiMessageBubble = chatBox.lastChild.querySelector('.message-content');
+            while (true) {
+                const { value, done } = await reader.read(); if (done) break;
+                streamingText += decoder.decode(value, { stream: true });
+                aiMessageBubble.innerHTML = marked.parse(streamingText);
+                chatBox.scrollTop = chatBox.scrollHeight;
+            }
+            conv.messages[conv.messages.length - 1] = { sender: 'ai', text: streamingText };
+            saveState(); renderHistoryList();
+        } catch (error) {
+             const errorText = `⚠️ ${error.message}`;
+             conv.messages[conv.messages.length - 1] = { sender: 'ai', text: errorText };
+             saveState(); render();
+        } finally { submitButton.disabled = false; queryInput.focus(); }
+    });
+
+    function createMessageBubble(text, sender) {
+        const wrapper = document.createElement('div');
+        wrapper.className = `flex items-start gap-4 mb-6 message-bubble ${sender === 'user' ? 'justify-end user-message' : 'ai-message'}`;
+        const bubbleContent = sender === 'ai' ? marked.parse(text) : text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        const userBubbleClasses = 'bg-gray-700 text-gray-200 rounded-br-none';
+        const aiBubbleClasses = 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white rounded-tl-none';
+        wrapper.innerHTML = `${sender !== 'user' ? '<div class="avatar w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0 shadow-md">AI</div>' : ''}<div class="p-4 rounded-lg shadow-lg max-w-2xl ${sender === 'user' ? userBubbleClasses : aiBubbleClasses}"><div class="message-content prose dark:prose-invert max-w-none">${bubbleContent}</div></div>${sender === 'user' ? '<div class="avatar w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0 shadow-md">You</div>' : ''}`;
+        return wrapper;
+    }
+    
+    document.addEventListener('DOMContentLoaded', () => {
+        loadState();
+        loadCustomTasks();
+        applySidebarState();
+    });
+</script>
+</body>
+</html>
